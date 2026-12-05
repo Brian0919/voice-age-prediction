@@ -97,8 +97,8 @@ Gradient Boosting had the best validation score but overfit, so its test error w
 ## Getting started
 
 ```bash
-git clone https://github.com/<your-username>/<repo-name>.git
-cd <repo-name>
+git clone https://github.com/Brian0919/voice-age-prediction.git
+cd voice-age-prediction
 ```
 
 ```bash
