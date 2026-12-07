@@ -6,29 +6,27 @@ This regression project predicts a speaker's age from a recording of their voice
 
 ## Overview
 
-1. The pipeline starts from the 17 precomputed descriptors provided with each recording (pitch, jitter, shimmer, energy, tempo, …).
-2. It adds 127 extra features computed from the audio with [Librosa](https://librosa.org/): log-mel spectrogram and MFCC statistics, other spectral descriptors and the recording duration.
-3. It removes redundant features with a correlation filter, using a threshold τ.
+1. The pipeline cleans the provided acoustic and linguistic features (pitch, jitter, shimmer, energy, tempo, …) and removes redundant ones.
+2. It adds features computed from the audio with [Librosa](https://librosa.org/): log-mel spectrogram statistics (20 bands), 40 MFCCs, other spectral descriptors and the recording duration.
+3. It removes highly correlated features with a Pearson correlation threshold.
 4. It trains a **Ridge regressor**, tuned with 5-fold cross-validated grid search.
 
-| Model | Validation RMSE | Evaluation RMSE |
+| Model | Validation RMSE | Test RMSE |
 |---|---|---|
-| Constant (mean age) | 11.95 | – |
-| Gradient Boosting (untuned) | 8.95 | 9.83 |
-| **Ridge, τ = 0.925** | 9.25 | **9.29** |
+| Gradient Boosting Regressor | 8.975 | 9.832 |
+| **Ridge Regressor** | 9.249 | **9.285** |
 
-Gradient Boosting has the lower validation error but overfits. Ridge has almost no gap between validation and evaluation, so it was chosen as the final model.
+Gradient Boosting has the lower validation error but overfits on the test set, so Ridge was chosen as the final model. Its configuration is a correlation threshold of 92.5%, `alpha=3`, `fit_intercept=True` and `solver='sparse_cg'`.
 
-<p align="center"><img src="report/image/threshold.png" width="520" alt="Validation RMSE vs correlation threshold"></p>
+<p align="center"><img src="report/image/threshold.png" width="520" alt="RMSE for different correlation thresholds"></p>
 
 ## Repository structure
 
 ```
-data/        dataset (not included, see data/README.md)
+data/        development/evaluation CSVs and development audio (see data/README.md)
 notebooks/   full pipeline: EDA, feature extraction, models
-paper/       improved paper (IEEE format): LaTeX, BibTeX, PDF
-report/      original course report and figures
-results/     prediction CSVs written by the notebook
+report/      project report (LaTeX source, PDF, figures)
+results/     prediction CSVs (class_best_ridge.csv = final submission)
 ```
 
 ## Usage
@@ -41,7 +39,7 @@ pip install -r requirements.txt
 jupyter notebook notebooks/age_prediction.ipynb
 ```
 
-Before running the notebook, put the dataset in `data/` as described in [`data/README.md`](data/README.md). To build the paper, run `latexmk -pdf main.tex` inside `paper/`.
+The evaluation audio is not included in this repository. See [`data/README.md`](data/README.md) for where to put it before running the whole notebook.
 
 ## Authors
 

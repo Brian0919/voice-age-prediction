@@ -1,10 +1,5 @@
-# Dataset (provided by the course, not redistributed)
-data/*
-!data/README.md
-
-# Generated predictions
-results/*
-!results/.gitkeep
+# Evaluation audio is not tracked (development audio and both CSVs are)
+data/audios_evaluation/
 
 # Python
 __pycache__/
@@ -32,5 +27,3 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Paper build directory
-paper/build/
