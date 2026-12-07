@@ -26,10 +26,10 @@
 \title{Speaker Age Estimation from Read Speech\\with Spectral--Cepstral Features and\\Regularized Linear Regression}
 
 \author{
-\IEEEauthorblockN{Andrea Spinnicchia}
+\IEEEauthorblockN{Andrea Spinnicchia (s344912)}
 \IEEEauthorblockA{Politecnico di Torino\\Turin, Italy}
 \and
-\IEEEauthorblockN{Brian Facundo Morales Condorpocco}
+\IEEEauthorblockN{Brian Facundo Morales Condorpocco (s346581)}
 \IEEEauthorblockA{Politecnico di Torino\\Turin, Italy}
 }
 
@@ -69,7 +69,7 @@ linguistic content of the message, including sex, emotional state, accent and
 age. Automatic estimation of speaker age has applications in forensic
 profiling, age-aware human--computer interaction, targeted services in call
 centres and the adaptation of speech recognizers to specific user
-populations~\cite{schuller2010interspeech}. The task is challenging because
+populations. The task is challenging because
 age-related changes of the vocal apparatus are gradual and strongly
 confounded with sex, accent, recording conditions and individual
 physiology, so that the perceived age of a voice may differ considerably from
@@ -88,28 +88,6 @@ predefined set of handcrafted descriptors. Our contributions are the following:
         gradient boosting ensemble, showing that the latter's validation
         advantage does not transfer to unseen data.
 \end{itemize}
-
-% ---------------------------------------------------------------------------
-\section{Related Work}\label{sec:related}
-
-Early systems for speaker age recognition relied on frame-level spectral
-features, most notably MFCCs~\cite{davis1980mfcc}, combined with prosodic and
-voice-quality descriptors such as pitch, jitter and shimmer. The
-INTERSPEECH~2010 Paralinguistic Challenge~\cite{schuller2010interspeech}
-established a common benchmark for age and gender recognition, popularizing
-large brute-force sets of acoustic functionals (i.e., statistics of
-low-level descriptors pooled over the utterance) followed by linear or kernel
-classifiers. Subsequent work represented each utterance with a fixed-length
-i-vector and regressed age from it, for instance with support vector
-regression on telephone speech~\cite{bahari2012ivector} or with a comparison
-of classification and regression formulations~\cite{grzybowska2016ivector}.
-More recently, deep neural networks trained end-to-end~\cite{ghahremani2018e2e}
-and embeddings derived from speaker-recognition networks such as
-x-vectors~\cite{snyder2018xvectors} have become the state of the art.
-These approaches, however, require large training corpora. Our setting,
-with a few thousand utterances, motivates the use of compact functionals and
-strongly regularized shallow models, in the spirit of the functional-based
-baselines of~\cite{schuller2010interspeech}.
 
 % ---------------------------------------------------------------------------
 \section{Dataset and Exploratory Analysis}\label{sec:data}
@@ -167,7 +145,7 @@ attribute of the evaluation set contains a misspelled category
 
 \Cref{fig:pipeline} summarizes the proposed pipeline. All steps are
 implemented with \texttt{pandas}, \texttt{librosa}~\cite{mcfee2015librosa} and
-\texttt{scikit-learn}~\cite{pedregosa2011sklearn}.
+\texttt{scikit-learn}.
 
 \begin{figure*}[t]
 \centering
@@ -215,7 +193,7 @@ for $k=1,\dots,K$. We apply this pooling to
 \begin{itemize}
   \item the log-power mel spectrogram with $K=20$ mel bands
         (40 features);
-  \item the first $K=40$ MFCCs~\cite{davis1980mfcc}, which describe the
+  \item the first $K=40$ MFCCs, which describe the
         spectral envelope and hence the timbre of the voice (80 features);
 \end{itemize}
 and, pooled jointly over all coefficients and frames, to spectral bandwidth,
@@ -276,7 +254,7 @@ the training data only.
 
 \paragraph*{Ridge regression}
 Given standardized inputs $\mathbf{x}_i\in\R^{d}$ and targets $y_i$, ridge
-regression~\cite{hoerl1970ridge} estimates
+regression estimates
 \begin{equation}
   (\hat{\mathbf{w}},\hat b) = \arg\min_{\mathbf{w},b}
   \sum_{i=1}^{n}\left(y_i-\mathbf{w}^\top\mathbf{x}_i-b\right)^2
@@ -288,7 +266,7 @@ estimate under the residual collinearity left by the filter.
 
 \paragraph*{Gradient boosting}
 As a non-linear reference we use a gradient boosting regressor
-(GBR)~\cite{friedman2001gbm} with squared loss and the library defaults
+(GBR) with squared loss and the library defaults
 (100 trees of depth 3, learning rate 0.1), trained on all features without
 correlation filtering.
 
@@ -439,13 +417,13 @@ numerical tolerances.
 estimates optimistic or noisy. First, both $\tau$ and the manual retention of
 three features were selected on the same validation subset on which
 performance is reported, which introduces selection
-bias~\cite{cawley2010selection}. Indeed, the manually adjusted feature set
+bias. Indeed, the manually adjusted feature set
 yields a slightly higher validation error (9.25) than the purely automatic
 filter at the same threshold (9.20); differences of this size are likely
 within the variability of a single split of roughly 600 samples. Second, the
 correlation filter is estimated on the whole development set, including the
 validation samples; although the filter is unsupervised, a fully nested
-procedure would be cleaner~\cite{hastie2009esl}. Third, the GBR was not tuned,
+procedure would be cleaner. Third, the GBR was not tuned,
 so its gap to the ridge model reflects the default configuration rather than
 the potential of boosting. Finally, the skewed age distribution
 (\cref{fig:age}) and the removal of the extreme tails suggest that the model
@@ -456,7 +434,7 @@ recording conditions.
 \paragraph*{Future work} Natural extensions include nested cross-validation
 for all selection steps, a properly regularized and tuned boosting model,
 the use of sex-specific models, and the replacement of handcrafted functionals
-with pretrained speaker embeddings such as x-vectors~\cite{snyder2018xvectors}.
+with pretrained speaker embeddings such as x-vectors.
 
 % ---------------------------------------------------------------------------
 \section{Conclusion}\label{sec:conclusion}
