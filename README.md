@@ -2,7 +2,7 @@
 
 This regression project predicts a speaker's age from a recording of their voice. It was developed for the Data Science Lab course at Politecnico di Torino.
 
-📄 [Paper](paper/paper.pdf) · 📝 [Original course report](report/report.pdf) · 📓 [Notebook](notebooks/age_prediction.ipynb)
+[course report](report/report.pdf) · [Notebook](notebooks/age_prediction.ipynb)
 
 ## Overview
 
