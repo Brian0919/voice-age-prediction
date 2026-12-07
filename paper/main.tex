@@ -1,0 +1,481 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+
+\graphicspath{{../report/image/}}
+
+\newcommand{\R}{\mathbb{R}}
+
+\begin{document}
+
+\title{Speaker Age Estimation from Read Speech\\with Spectral--Cepstral Features and\\Regularized Linear Regression}
+
+\author{
+\IEEEauthorblockN{Andrea Spinnicchia}
+\IEEEauthorblockA{Politecnico di Torino\\Turin, Italy}
+\and
+\IEEEauthorblockN{Brian Facundo Morales Condorpocco}
+\IEEEauthorblockA{Politecnico di Torino\\Turin, Italy}
+}
+
+\maketitle
+
+% ---------------------------------------------------------------------------
+\begin{abstract}
+We study the estimation of a speaker's chronological age from a single
+recording of read speech, cast as a regression problem. Starting from
+3{,}624 recordings annotated with seventeen precomputed prosodic, voice-quality
+and textual descriptors, we augment each sample with 127 utterance-level
+statistics of log-mel spectrogram, Mel-frequency cepstral coefficients (MFCCs)
+and other spectral descriptors extracted from the raw waveform. Redundancy is
+reduced by a greedy filter that removes features whose absolute Pearson
+correlation exceeds a threshold~$\tau$, and the resulting representation is
+modelled with ridge regression tuned by five-fold cross-validation. On a
+held-out validation split the final model attains a root mean square error
+(RMSE) of 9.25~years ($R^2=0.40$), against 11.95~years for a constant
+predictor, and 9.29~years on the blind evaluation set. A gradient boosting
+regressor achieves a lower validation error (8.95~years) but degrades to
+9.83~years on the evaluation set, whereas the ridge model shows a
+validation-to-evaluation gap of only 0.04~years. These results indicate that,
+at this data scale, strong $\ell_2$ regularization of a linear model on
+pooled spectral--cepstral statistics yields more reliable generalization than
+an untuned non-linear ensemble.
+\end{abstract}
+
+\begin{IEEEkeywords}
+speaker age estimation, paralinguistics, MFCC, feature selection, ridge regression
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+The human voice carries information about the speaker that goes beyond the
+linguistic content of the message, including sex, emotional state, accent and
+age. Automatic estimation of speaker age has applications in forensic
+profiling, age-aware human--computer interaction, targeted services in call
+centres and the adaptation of speech recognizers to specific user
+populations~\cite{schuller2010interspeech}. The task is challenging because
+age-related changes of the vocal apparatus are gradual and strongly
+confounded with sex, accent, recording conditions and individual
+physiology, so that the perceived age of a voice may differ considerably from
+the chronological one.
+
+In this work we address age estimation as a regression problem on a corpus of
+read sentences, under the constraints of a limited number of samples and a
+predefined set of handcrafted descriptors. Our contributions are the following:
+\begin{itemize}
+  \item a data-cleaning and feature-engineering pipeline that complements the
+        provided descriptors with 127 utterance-level spectral and cepstral
+        statistics extracted with \texttt{librosa}~\cite{mcfee2015librosa};
+  \item a simple correlation-based redundancy filter whose threshold is
+        treated as a hyperparameter and studied systematically;
+  \item an empirical comparison between a regularized linear model and a
+        gradient boosting ensemble, showing that the latter's validation
+        advantage does not transfer to unseen data.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}\label{sec:related}
+
+Early systems for speaker age recognition relied on frame-level spectral
+features, most notably MFCCs~\cite{davis1980mfcc}, combined with prosodic and
+voice-quality descriptors such as pitch, jitter and shimmer. The
+INTERSPEECH~2010 Paralinguistic Challenge~\cite{schuller2010interspeech}
+established a common benchmark for age and gender recognition, popularizing
+large brute-force sets of acoustic functionals (i.e., statistics of
+low-level descriptors pooled over the utterance) followed by linear or kernel
+classifiers. Subsequent work represented each utterance with a fixed-length
+i-vector and regressed age from it, for instance with support vector
+regression on telephone speech~\cite{bahari2012ivector} or with a comparison
+of classification and regression formulations~\cite{grzybowska2016ivector}.
+More recently, deep neural networks trained end-to-end~\cite{ghahremani2018e2e}
+and embeddings derived from speaker-recognition networks such as
+x-vectors~\cite{snyder2018xvectors} have become the state of the art.
+These approaches, however, require large training corpora. Our setting,
+with a few thousand utterances, motivates the use of compact functionals and
+strongly regularized shallow models, in the spirit of the functional-based
+baselines of~\cite{schuller2010interspeech}.
+
+% ---------------------------------------------------------------------------
+\section{Dataset and Exploratory Analysis}\label{sec:data}
+
+The corpus contains 3{,}624 recordings of spoken sentences, all sampled at
+22{,}050~Hz, partitioned into a \emph{development} set of 2{,}933 samples
+annotated with the speaker's age and an \emph{evaluation} set of 691 samples
+whose labels are withheld and scored externally. Each sample is accompanied by
+the path to its waveform and by the descriptors listed in
+\cref{tab:features}. No missing values or duplicated rows are present.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{4pt}
+\caption{Descriptors provided with the corpus and their treatment.}
+\label{tab:features}
+\footnotesize
+\begin{tabular}{@{}lp{3.6cm}l@{}}
+\toprule
+Group & Descriptors & Treatment \\
+\midrule
+Speaker   & \texttt{gender}                    & one-hot \\
+          & \texttt{ethnicity}                 & removed (sparse) \\
+Prosody   & \texttt{mean\_pitch}, \texttt{max\_pitch}, \texttt{min\_pitch}, \texttt{tempo} & kept \\
+Voice     & \texttt{jitter}, \texttt{shimmer}, \texttt{energy} & kept \\
+quality   & \texttt{hnr}                       & removed \\
+Spectral  & \texttt{zcr\_mean}, \texttt{spectral\_centroid\_}\allowbreak\texttt{mean} & kept \\
+Textual   & \texttt{num\_characters}           & kept \\
+          & \texttt{num\_words}, \texttt{num\_pauses} & removed (redundant) \\
+Timing    & \texttt{silence\_duration}         & removed (redundant) \\
+Recording & \texttt{sampling\_rate}            & removed (constant) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{fig:age} shows the distribution of the target. It is strongly
+right-skewed, with most speakers in their twenties and thirties and a sparse
+tail of very young and very old speakers. Exploratory analysis further showed
+that (i) the descriptors span very different numerical ranges, calling for
+standardization; (ii) the counts of words, characters and pauses are strongly
+correlated with each other; and (iii) the \texttt{tempo} attribute is stored
+as a string encoding a one-element list. In addition, the \texttt{gender}
+attribute of the evaluation set contains a misspelled category
+(\emph{famale}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{age_histogram.png}
+\caption{Distribution of speaker age in the development set.}
+\label{fig:age}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Methodology}\label{sec:method}
+
+\Cref{fig:pipeline} summarizes the proposed pipeline. All steps are
+implemented with \texttt{pandas}, \texttt{librosa}~\cite{mcfee2015librosa} and
+\texttt{scikit-learn}~\cite{pedregosa2011sklearn}.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=4mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize,
+              minimum height=10mm, text width=22mm, fill=gray!8},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  \node[box] (raw)   {Waveform +\\17 descriptors};
+  \node[box, right=of raw]   (clean) {Cleaning\\(\cref{sec:cleaning})};
+  \node[box, right=of clean] (feat)  {Feature\\extraction\\(\cref{sec:features})};
+  \node[box, right=of feat]  (sel)   {Correlation\\filter, $\tau$\\(\cref{sec:selection})};
+  \node[box, right=of sel]   (prep)  {One-hot +\\$z$-score};
+  \node[box, right=of prep]  (model) {Ridge\\regression\\(\cref{sec:models})};
+  \foreach \a/\b in {raw/clean, clean/feat, feat/sel, sel/prep, prep/model}
+    \draw[arr] (\a) -- (\b);
+\end{tikzpicture}
+\caption{Overview of the proposed age-estimation pipeline.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Data Cleaning}\label{sec:cleaning}
+
+Development samples with an age below 15 or of 85 and above are discarded, as
+they lie in the sparsely populated tails of \cref{fig:age} and are too few to
+be modelled reliably. The \texttt{tempo} strings are parsed into floating-point
+values and the misspelled \texttt{gender} category is corrected. We then
+remove \texttt{sampling\_rate}, which is constant; \texttt{ethnicity}, whose
+many rare categories would yield a sparse, poorly generalizing encoding;
+\texttt{num\_words} and \texttt{num\_pauses}, which are redundant with
+\texttt{num\_characters}; \texttt{silence\_duration}, which closely tracks
+the recording duration extracted in \cref{sec:features}; and \texttt{hnr}.
+
+\subsection{Acoustic Feature Extraction}\label{sec:features}
+
+For each waveform we compute frame-level representations with the default
+\texttt{librosa} analysis parameters and summarize them over time. Let
+$\mathbf{X}\in\R^{K\times T}$ denote a representation with $K$ coefficients
+and $T$ frames. Utterance-level functionals are obtained by statistics pooling,
+\begin{equation}
+  \mu_k = \frac{1}{T}\sum_{t=1}^{T} X_{k,t},\qquad
+  \sigma_k = \sqrt{\frac{1}{T}\sum_{t=1}^{T}\left(X_{k,t}-\mu_k\right)^2},
+\end{equation}
+for $k=1,\dots,K$. We apply this pooling to
+\begin{itemize}
+  \item the log-power mel spectrogram with $K=20$ mel bands
+        (40 features);
+  \item the first $K=40$ MFCCs~\cite{davis1980mfcc}, which describe the
+        spectral envelope and hence the timbre of the voice (80 features);
+\end{itemize}
+and, pooled jointly over all coefficients and frames, to spectral bandwidth,
+spectral contrast and chroma (6 features). Together with the recording
+duration this yields 127 additional features, for a total of 137 numerical
+features plus the categorical \texttt{gender}. \Cref{fig:spec} shows the two
+time--frequency representations for one recording.
+
+\begin{figure}[t]
+\centering
+\subfloat[Log-mel spectrogram ($K=20$).]{%
+  \includegraphics[width=0.85\linewidth]{spectrogram2.png}}\\[-1mm]
+\subfloat[MFCCs ($K=40$).]{%
+  \includegraphics[width=0.85\linewidth]{mfcc2.png}}
+\caption{Frame-level representations of a development recording, from which
+utterance-level statistics are computed.}
+\label{fig:spec}
+\end{figure}
+
+\subsection{Correlation-Based Redundancy Filtering}\label{sec:selection}
+
+Pooled spectral statistics tend to be strongly collinear, since, e.g.,
+adjacent mel bands and low-order MFCCs capture overlapping information about
+the spectral envelope. We therefore apply the greedy
+filter of \cref{alg:filter}. A graph is built whose vertices are the numerical
+features and whose edges join pairs with absolute Pearson correlation larger
+than a threshold $\tau$, estimated on the development set. Features are visited
+in decreasing order of degree; each visited feature is kept and its not yet
+visited neighbours are discarded. Hub features that summarize many others are
+thus retained, while their redundant neighbours are removed. The threshold
+$\tau$ controls the trade-off between compactness and information retention
+and is tuned in \cref{sec:results}.
+
+\begin{algorithm}[t]
+\caption{Greedy correlation filter}
+\label{alg:filter}
+\small
+\begin{algorithmic}[1]
+\Require features $\mathcal{F}$, threshold $\tau$
+\State $E \gets \{(f,g) : |\rho(f,g)| > \tau\}$ \Comment{Pearson $\rho$}
+\State $N(f) \gets \{g : (f,g)\in E\}$ for all $f$
+\State $\mathcal{R}\gets\emptyset$, $\mathcal{P}\gets\emptyset$
+\For{$f$ in features with $|N(f)|>0$, by decreasing $|N(f)|$}
+  \If{$f\notin\mathcal{P}$}
+    \State $\mathcal{R}\gets\mathcal{R}\cup\big(N(f)\setminus\mathcal{P}\big)$
+    \State $\mathcal{P}\gets\mathcal{P}\cup N(f)\cup\{f\}$
+  \EndIf
+\EndFor
+\State \Return $\mathcal{F}\setminus\mathcal{R}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Regression Models}\label{sec:models}
+
+Before regression, \texttt{gender} is one-hot encoded and every numerical
+feature is standardized to zero mean and unit variance using statistics from
+the training data only.
+
+\paragraph*{Ridge regression}
+Given standardized inputs $\mathbf{x}_i\in\R^{d}$ and targets $y_i$, ridge
+regression~\cite{hoerl1970ridge} estimates
+\begin{equation}
+  (\hat{\mathbf{w}},\hat b) = \arg\min_{\mathbf{w},b}
+  \sum_{i=1}^{n}\left(y_i-\mathbf{w}^\top\mathbf{x}_i-b\right)^2
+  + \alpha\,\lVert\mathbf{w}\rVert_2^2 ,
+\end{equation}
+where $\alpha>0$ controls the strength of the $\ell_2$ penalty. The penalty
+shrinks the coefficients of weakly informative directions and stabilizes the
+estimate under the residual collinearity left by the filter.
+
+\paragraph*{Gradient boosting}
+As a non-linear reference we use a gradient boosting regressor
+(GBR)~\cite{friedman2001gbm} with squared loss and the library defaults
+(100 trees of depth 3, learning rate 0.1), trained on all features without
+correlation filtering.
+
+% ---------------------------------------------------------------------------
+\section{Experimental Setup}\label{sec:setup}
+
+The cleaned development set is split at random into training (80\%) and
+validation (20\%) subsets with a fixed seed. Ridge hyperparameters are
+selected by grid search with five-fold cross-validation on the training subset,
+minimizing the RMSE, over the grid of \cref{tab:grid}. The selected model is
+refitted on the whole training subset and assessed on the validation subset.
+The correlation threshold $\tau$ is swept over $\{0.700, 0.725, \dots, 1.000\}$,
+repeating the grid search for each value. Finally, predictions for the
+evaluation set are scored by the course evaluation platform, which acts as a
+blind test set.
+
+\begin{table}[t]
+\centering
+\caption{Ridge hyperparameter grid (144 configurations).}
+\label{tab:grid}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Hyperparameter & Values \\
+\midrule
+$\alpha$             & 0.5, 1, 1.5, 2, 3, 4, 5, 10, 15, 20, 30, 100 \\
+fit intercept        & true, false \\
+solver               & auto, svd, cholesky, lsqr, sparse\_cg, sag \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Performance is measured by the root mean square error and the coefficient of
+determination,
+\begin{equation}
+  \mathrm{RMSE}=\sqrt{\frac{1}{n}\sum_{i=1}^{n}(y_i-\hat y_i)^2},\qquad
+  R^2 = 1-\frac{\sum_i (y_i-\hat y_i)^2}{\sum_i (y_i-\bar y)^2}.
+\end{equation}
+As a reference we also report the RMSE of a constant predictor equal to the
+mean validation age, which equals the standard deviation of the validation
+targets ($R^2=0$) and therefore lower-bounds the error of any constant
+predictor on that subset.
+
+% ---------------------------------------------------------------------------
+\section{Results}\label{sec:results}
+
+\subsection{Effect of the Correlation Threshold}
+
+\Cref{fig:threshold} reports the validation RMSE of the cross-validated ridge
+model as a function of $\tau$. Aggressive filtering ($\tau\le0.75$) discards
+useful information and raises the error to about 9.5~years. The error
+decreases as more features are retained, reaching its minimum of 9.20~years
+at $\tau=0.925$. For $\tau\ge0.975$ no pair of features exceeds the threshold,
+so the filter is inactive and the error rises to 9.28~years. For all
+$\tau\le0.90$ the cross-validation selects the largest available penalty
+($\alpha=100$), whereas for $\tau\ge0.925$ much weaker penalties are preferred
+($\alpha\in\{4,5,30\}$).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\linewidth, height=4.6cm,
+  xlabel={Correlation threshold $\tau$},
+  ylabel={Validation RMSE (years)},
+  xmin=0.69, xmax=1.01, ymin=9.15, ymax=9.62,
+  xtick={0.70,0.75,0.80,0.85,0.90,0.95,1.00},
+  xticklabel style={/pgf/number format/fixed,/pgf/number format/precision=2},
+  yticklabel style={/pgf/number format/fixed,/pgf/number format/precision=1},
+  grid=major, grid style={gray!25},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize},
+]
+\addplot[thick, mark=*, mark size=1.5pt, color=blue!70!black] coordinates {
+  (0.700,9.4536) (0.725,9.5801) (0.750,9.4890) (0.775,9.4110)
+  (0.800,9.3221) (0.825,9.3243) (0.850,9.3628) (0.875,9.3521)
+  (0.900,9.3428) (0.925,9.2019) (0.950,9.3041) (0.975,9.2784)
+  (1.000,9.2784)};
+\addplot[only marks, mark=o, mark size=3.5pt, thick, color=red!80!black]
+  coordinates {(0.925,9.2019)};
+\node[font=\scriptsize, anchor=north] at (axis cs:0.925,9.195) {$\tau^\star=0.925$};
+\end{axis}
+\end{tikzpicture}
+\caption{Validation RMSE of the tuned ridge model versus the correlation
+threshold $\tau$. Each point is the result of a separate cross-validated grid
+search.}
+\label{fig:threshold}
+\end{figure}
+
+\subsection{Final Model and Comparison}
+
+The final model uses $\tau=0.925$. Upon inspection of the scatter plots of the
+correlated pairs, three features that the filter would discard
+(\texttt{log\_spect\_mean\_2}, \texttt{log\_spect\_mean\_20} and
+\texttt{log\_spect\_std\_19}) were manually retained, since their
+relationship with their correlated counterparts was not purely linear. The
+selected hyperparameters are $\alpha=3$ with intercept. \Cref{tab:results}
+compares this model with the GBR and the constant reference.
+
+\begin{table}[t]
+\centering
+\caption{Regression performance. Validation: 20\% hold-out of the
+development set. Evaluation: blind set scored by the course platform.}
+\label{tab:results}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& \multicolumn{2}{c}{Validation} & Evaluation \\
+\cmidrule(lr){2-3}\cmidrule(l){4-4}
+Model & RMSE $\downarrow$ & $R^2\uparrow$ & RMSE $\downarrow$ \\
+\midrule
+Constant (validation mean) & 11.95 & 0.000 & -- \\
+GBR, all features          & \textbf{8.95} & \textbf{0.439} & 9.83 \\
+Ridge, $\tau=0.925$ (final)& 9.25 & 0.400 & \textbf{9.29} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both learned models reduce the error of the constant predictor by
+2.7--3.0~years. The GBR attains the best validation figures, but its RMSE
+increases by 0.88~years on the evaluation set, whereas the ridge model loses
+only 0.04~years and is the better of the two on unseen data.
+
+% ---------------------------------------------------------------------------
+\section{Discussion}\label{sec:discussion}
+
+\paragraph*{Generalization} The contrast between the two models in
+\cref{tab:results} is the main finding of this study. The GBR, trained with
+default settings on all 137 numerical features, fits patterns of the
+validation subset that do not persist on the evaluation set. The ridge model,
+whose capacity is constrained both by the linear form and by the $\ell_2$
+penalty, generalizes almost perfectly from validation to evaluation. With
+about three thousand utterances, variance rather than bias appears to be the
+limiting factor.
+
+\paragraph*{Role of regularization and filtering} The interplay between
+$\tau$ and $\alpha$ in \cref{fig:threshold} is consistent with this view.
+When the filter is aggressive, the remaining features are few, and the
+cross-validation pushes $\alpha$ to the upper end of the grid, suggesting that
+an even stronger penalty might have been preferred. When the filter is mild,
+smaller penalties suffice. Correlation filtering and $\ell_2$ shrinkage are
+thus partially interchangeable ways of controlling collinearity, and the best
+result is obtained by combining a mild filter with moderate shrinkage. We note
+that the choice of solver, although included in the grid, does not affect the
+ridge solution in exact arithmetic, so differences across solvers only reflect
+numerical tolerances.
+
+\paragraph*{Limitations} Several aspects of the protocol make the validation
+estimates optimistic or noisy. First, both $\tau$ and the manual retention of
+three features were selected on the same validation subset on which
+performance is reported, which introduces selection
+bias~\cite{cawley2010selection}. Indeed, the manually adjusted feature set
+yields a slightly higher validation error (9.25) than the purely automatic
+filter at the same threshold (9.20); differences of this size are likely
+within the variability of a single split of roughly 600 samples. Second, the
+correlation filter is estimated on the whole development set, including the
+validation samples; although the filter is unsupervised, a fully nested
+procedure would be cleaner~\cite{hastie2009esl}. Third, the GBR was not tuned,
+so its gap to the ridge model reflects the default configuration rather than
+the potential of boosting. Finally, the skewed age distribution
+(\cref{fig:age}) and the removal of the extreme tails suggest that the model
+is not reliable for children and elderly speakers, and the single-corpus
+setting does not account for different speaker populations, languages or
+recording conditions.
+
+\paragraph*{Future work} Natural extensions include nested cross-validation
+for all selection steps, a properly regularized and tuned boosting model,
+the use of sex-specific models, and the replacement of handcrafted functionals
+with pretrained speaker embeddings such as x-vectors~\cite{snyder2018xvectors}.
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}\label{sec:conclusion}
+
+We presented a lightweight pipeline for speaker age regression that augments
+precomputed prosodic and voice-quality descriptors with pooled log-mel and
+MFCC statistics, filters redundant features by correlation and fits a
+cross-validated ridge regressor. The model achieves an RMSE of 9.29~years on a
+blind evaluation set, with a negligible gap with respect to validation,
+whereas an untuned gradient boosting model overfits despite a better
+validation score. These results support strongly regularized linear models on
+compact acoustic functionals as a robust baseline for age estimation in
+low-resource settings.
+
+\section*{Code Availability}
+The code is available at
+\url{https://github.com/Brian0919/voice-age-prediction}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -31,3 +31,6 @@ report/main.pdf
 Thumbs.db
 .vscode/
 .idea/
+
+# Paper build directory
+paper/build/
